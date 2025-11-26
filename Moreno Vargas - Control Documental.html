@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Moreno Vargas - Control Documental</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <style>
+    body { background: #f8f9fa; }
+    .barra-filtros { background: #e3f9f7; border-radius: 8px; padding: 1em; margin-bottom: 1em; display: flex; flex-wrap: wrap; gap: 12px; }
+    .documento-label { font-weight: bold; color: #0d6efd; margin-right: 8px; }
+    .table-responsive { max-height: 70vh; overflow-y: auto; }
+    #logo { max-width: 160px; }
+    .bg-moreno { background: linear-gradient(90deg, #20c997 80%, #0d6efd 100%); color: white; }
+    th.documento { background: #d2f7f0; color: #008080; border-right: 2px solid #0d6efd; }
+    .table-editar td[contenteditable="true"] { background: #f0f8ff; }
+    .table-responsive thead th {
+      position: sticky;
+      top: 0;
+      background: #fff;
+      z-index: 2;
+    }
+    .table-responsive thead tr:first-child th {
+      top: 0;
+      background: #cceeee;
+      z-index: 3;
+    }
+    .table-responsive thead tr:nth-child(2) th {
+      top: 38px;
+      background: #e6faf8;
+      z-index: 2;
+    }
+  </style>
+</head>
+<body>
+<div class="container mt-4">
+  <div class="d-flex align-items-center mb-3">
+    <img id="logo" src="Gemini_Generated_Image_i9pp74i9pp74i9pp.jpg" alt="Logo Moreno Vargas" class="me-3" style="max-width:160px;">
+    <h2 class="bg-moreno p-2 rounded">📋 Moreno Vargas - Dashboard Control Documental</h2>
+  </div>
+  <div class="barra-filtros">
+    <select id="filtroGrupo" class="form-select" style="width:120px"><option value="">Grupo</option></select>
+    <select id="filtroCema" class="form-select" style="width:120px"><option value="">Cema</option></select>
+    <select id="filtroComeq" class="form-select" style="width:120px"><option value="">Comeq</option></select>
+    <select id="filtroEstado" class="form-select" style="width:130px">
+      <option value="">Estado</option>
+      <option value="operativo">Operativo</option>
+      <option value="mantenimiento">Mantenimiento</option>
+      <option value="fuera de servicio">Fuera de servicio</option>
+    </select>
+    <span class="documento-label">SOAT:</span>
+    <input type="date" id="filtroSOATDesde" class="form-control" style="width:140px">
+    <input type="date" id="filtroSOATHasta" class="form-control" style="width:140px">
+    <span class="documento-label">Tecnomecánica:</span>
+    <input type="date" id="filtroTecnoDesde" class="form-control" style="width:140px">
+    <input type="date" id="filtroTecnoHasta" class="form-control" style="width:140px">
+    <span class="documento-label">Todo Riesgo:</span>
+    <input type="date" id="filtroRiesgoDesde" class="form-control" style="width:140px">
+    <input type="date" id="filtroRiesgoHasta" class="form-control" style="width:140px">
+    <input class="form-control" style="width:200px" id="busquedaTexto" onkeyup="buscarTexto()" placeholder="Buscar en la tabla...">
+    <button class="btn btn-secondary" onclick="filtrarTabla()">Filtrar</button>
+  </div>
+  <div class="mb-2">
+    <input type="file" id="fileInput" class="form-control" accept=".xlsx,.xls,.csv" />
+    <button class="btn btn-primary mt-2" onclick="analizar()">📈 Analizar documento</button>
+    <button class="btn btn-success mt-2" onclick="exportarConsolidado()">💾 Exportar a Excel</button>
+  </div>
+  <div id="notificaciones"></div>
+  <div class="table-responsive">
+    <table class="table table-bordered table-editar" id="tablaDocumental">
+      <thead>
+      <tr>
+        <th>Grupo</th>
+        <th>Cema</th>
+        <th>Comeq</th>
+        <th>Estado</th>
+        <th colspan="3" class="documento">SOAT</th>
+        <th colspan="3" class="documento">Todo Riesgo</th>
+        <th colspan="3" class="documento">Tecnomecánica</th>
+      </tr>
+      <tr>
+        <th></th><th></th><th></th><th></th>
+        <th>Fecha Expedición</th>
+        <th>Vigencia Desde</th>
+        <th>Vigencia Hasta</th>
+        <th>Fecha Expedición</th>
+        <th>Vigencia Desde</th>
+        <th>Vigencia Hasta</th>
+        <th>Fecha Expedición</th>
+        <th>Vigencia Desde</th>
+        <th>Vigencia Hasta</th>
+      </tr>
+      </thead>
+      <tbody id="bodyDocumental"></tbody>
+    </table>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<script>
+let registros = [];
+let ultimaCarga = localStorage.getItem("morenoRegistrosV2");
+if (ultimaCarga) registros = JSON.parse(ultimaCarga);
+
+function guardarLocal() {
+  localStorage.setItem("morenoRegistrosV2", JSON.stringify(registros));
+}
+
+function excelFechaToISO(valor) {
+  if (!valor || valor === "undefined") return "";
+  if (typeof valor === "number" && !isNaN(valor)) {
+    let fecha = new Date(Date.UTC(1899, 11, 30) + valor * 86400000);
+    return fecha.toISOString().slice(0, 10);
+  }
+  if (typeof valor === "string" && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(valor)) {
+    let partes = valor.split('/');
+    return `${partes[2]}-${partes[1].padStart(2,'0')}-${partes[0].padStart(2,'0')}`;
+  }
+  if (typeof valor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    return valor;
+  }
+  return "";
+}
+
+document.getElementById('fileInput').addEventListener('change', handleFileSelect);
+
+function handleFileSelect(evt) {
+  const file = evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const data = new Uint8Array(e.target.result);
+    const workbook = XLSX.read(data, { type: 'array' });
+    procesarArchivoDocumental(workbook);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function procesarArchivoDocumental(workbook) {
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const filas = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+  let encabezado1 = filas[0];
+  let encabezado2 = filas[1];
+
+  // Propaga el nombre principal y concatena con subtipo (fecha/vigencia)
+  let principal = "";
+  let encabezados = encabezado1.map((prim, i) => {
+    if (prim && prim.trim()) principal = prim.trim();
+    if (encabezado2[i] && encabezado2[i].trim()) {
+      if (principal) return (principal + " " + encabezado2[i]).trim();
+      else return encabezado2[i].trim();
+    } else {
+      return principal || "";
+    }
+  });
+
+  // Imprime nombres para depuración
+  console.log("Encabezados generados:");
+  encabezados.forEach((name, i) => console.log(i + ": " + name));
+
+  let datos = filas.slice(2).map(fila => {
+    let obj = {};
+    encabezados.forEach((enc, i) => { obj[enc] = fila[i]; });
+    return obj;
+  });
+
+  registros = [];
+  datos.forEach((fila) => {
+    registros.push({
+      grupo: fila["Grupo"] || "",
+      cema: fila["Cema"] || "",
+      comeq: fila["Comeq"] || "",
+      estado: fila["Estado"] || "",
+      SOAT_FechaExp:   excelFechaToISO(fila["030. SOAT (Seguro Obligatorio Contra Accidentes de Transito) Fecha Expedicion"]),
+      SOAT_Desde:      excelFechaToISO(fila["030. SOAT (Seguro Obligatorio Contra Accidentes de Transito) Vigencia Desde"]),
+      SOAT_Hasta:      excelFechaToISO(fila["030. SOAT (Seguro Obligatorio Contra Accidentes de Transito) Vigencia Hasta"]),
+      Riesgo_FechaExp: excelFechaToISO(fila["035. Todo Riesgo Fecha Expedicion"]),
+      Riesgo_Desde:    excelFechaToISO(fila["035. Todo Riesgo Vigencia Desde"]),
+      Riesgo_Hasta:    excelFechaToISO(fila["035. Todo Riesgo Vigencia Hasta"]),
+      Tecno_FechaExp:  excelFechaToISO(fila["037. Revision Tecnomecanica y de Gases Fecha Expedicion"]),
+      Tecno_Desde:     excelFechaToISO(fila["037. Revision Tecnomecanica y de Gases Vigencia Desde"]),
+      Tecno_Hasta:     excelFechaToISO(fila["037. Revision Tecnomecanica y de Gases Vigencia Hasta"])
+    });
+  });
+  guardarLocal();
+  actualizarTodoDocumental();
+}
+
+function analizar() {
+  actualizarTodoDocumental();
+}
+
+function actualizarTodoDocumental() {
+  llenarFiltros();
+  mostrarTablaDocumental();
+  guardarLocal();
+}
+
+function llenarFiltros() {
+  const grupos = [...new Set(registros.map(a => a.grupo))].filter(x=>x);
+  const cemas = [...new Set(registros.map(a => a.cema))].filter(x=>x);
+  const comeqs = [...new Set(registros.map(a => a.comeq))].filter(x=>x);
+  document.getElementById('filtroGrupo').innerHTML = '<option value="">Grupo</option>' + grupos.map(x=>`<option value="${x}">${x}</option>`).join('');
+  document.getElementById('filtroCema').innerHTML = '<option value="">Cema</option>' + cemas.map(x=>`<option value="${x}">${x}</option>`).join('');
+  document.getElementById('filtroComeq').innerHTML = '<option value="">Comeq</option>' + comeqs.map(x=>`<option value="${x}">${x}</option>`).join('');
+}
+
+function mostrarTablaDocumental(data=null) {
+  let regs = data ? data : registros;
+  let html = '';
+  regs.forEach((a, idx) => {
+    html += `<tr>
+      <td>${a.grupo}</td>
+      <td>${a.cema}</td>
+      <td>${a.comeq}</td>
+      <td>${a.estado}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'SOAT_FechaExp',this.innerText)">${a.SOAT_FechaExp}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'SOAT_Desde',this.innerText)">${a.SOAT_Desde}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'SOAT_Hasta',this.innerText)">${a.SOAT_Hasta}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'Riesgo_FechaExp',this.innerText)">${a.Riesgo_FechaExp}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'Riesgo_Desde',this.innerText)">${a.Riesgo_Desde}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'Riesgo_Hasta',this.innerText)">${a.Riesgo_Hasta}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'Tecno_FechaExp',this.innerText)">${a.Tecno_FechaExp}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'Tecno_Desde',this.innerText)">${a.Tecno_Desde}</td>
+      <td contenteditable="true" onblur="editarCampo(${idx},'Tecno_Hasta',this.innerText)">${a.Tecno_Hasta}</td>
+    </tr>`;
+  });
+  document.getElementById('bodyDocumental').innerHTML = html;
+}
+
+function editarCampo(idx, campo, valor) {
+  registros[idx][campo] = campo.toLowerCase().includes('fecha') || campo.toLowerCase().includes('vigencia') ? excelFechaToISO(valor) : valor;
+  guardarLocal();
+  actualizarTodoDocumental();
+}
+
+function filtrarTabla() {
+  let grupo = document.getElementById('filtroGrupo').value;
+  let cema = document.getElementById('filtroCema').value;
+  let comeq = document.getElementById('filtroComeq').value;
+  let estado = document.getElementById('filtroEstado').value;
+  let soatDesde = document.getElementById('filtroSOATDesde').value;
+  let soatHasta = document.getElementById('filtroSOATHasta').value;
+  let tecnoDesde = document.getElementById('filtroTecnoDesde').value;
+  let tecnoHasta = document.getElementById('filtroTecnoHasta').value;
+  let riesgoDesde = document.getElementById('filtroRiesgoDesde').value;
+  let riesgoHasta = document.getElementById('filtroRiesgoHasta').value;
+
+  let filtradas = registros.filter(a => {
+    let ok = true;
+    if (grupo) ok = ok && (a.grupo === grupo);
+    if (cema) ok = ok && (a.cema === cema);
+    if (comeq) ok = ok && (a.comeq === comeq);
+    if (estado) ok = ok && (a.estado === estado);
+    if (soatDesde) ok = ok && (a.SOAT_Desde && new Date(a.SOAT_Desde) >= new Date(soatDesde));
+    if (soatHasta) ok = ok && (a.SOAT_Hasta && new Date(a.SOAT_Hasta) <= new Date(soatHasta));
+    if (tecnoDesde) ok = ok && (a.Tecno_Desde && new Date(a.Tecno_Desde) >= new Date(tecnoDesde));
+    if (tecnoHasta) ok = ok && (a.Tecno_Hasta && new Date(a.Tecno_Hasta) <= new Date(tecnoHasta));
+    if (riesgoDesde) ok = ok && (a.Riesgo_Desde && new Date(a.Riesgo_Desde) >= new Date(riesgoDesde));
+    if (riesgoHasta) ok = ok && (a.Riesgo_Hasta && new Date(a.Riesgo_Hasta) <= new Date(riesgoHasta));
+    ok = ok && (a.grupo || a.cema || a.comeq);
+    return ok;
+  });
+  mostrarTablaDocumental(filtradas);
+}
+
+function buscarTexto() {
+  let texto = document.getElementById('busquedaTexto').value.toLowerCase();
+  let filtradas = registros.filter(a =>
+    Object.values(a).join(' ').toLowerCase().includes(texto)
+  );
+  mostrarTablaDocumental(filtradas);
+}
+
+function exportarConsolidado(){
+  const ws = XLSX.utils.json_to_sheet(registros);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Consolidado");
+  XLSX.writeFile(wb, "moreno_control_documental.xlsx");
+}
+
+window.onload = () => {
+  actualizarTodoDocumental();
+}
+</script>
+</body>
+</html>
+
+
